@@ -43,6 +43,31 @@ visual modulation for 26 timesteps.
 For video upscaling, see **Kandinsky 6.0 Video Super-Resolution**.
 [Demo](https://huggingface.co/spaces/kandinskylab/Kandinsky-6.0-VSR-Demo) · [Model](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers) · [GitHub](https://github.com/kandinskylab/kandinsky-video-sr)
 
+## Faster inference with the original 4B model
+
+Update the [runtime](https://github.com/kandinskylab/kandinsky-image-sr) and call
+`pipe.enable_acceleration()` before inference, or pass `--accelerate` to
+`scripts/run_inference.py`. The original weights and tile grid stay the same.
+This path uses FP32 residuals and, on supported CUDA systems with Triton, fused
+normalization, rotary embeddings and residual updates. Small numerical differences
+are expected. Keep attention on `native` and DiT compilation off for this path.
+
+| Original 4B · ×4 | Default | Accelerated | Accelerated + TAEF1 |
+|---|---:|---:|---:|
+| 256² → 1024² | 0.337 s | 0.253 s | 0.104 s |
+| 1024² → 4096² | 7.98 s | 6.02 s | 2.38 s |
+
+Measured on one H100 80 GB, PyTorch 2.10 + CUDA 12.8, BF16, Creativity 4.
+Each value is the median of three warmed runs, including CPU transfer and
+excluding model loading and PNG export. No torch.compile or FlashAttention-3.
+The **1.32× speedup** at 4096² uses the same FLUX VAE in both runs.
+The separate compiled benchmarks below use different kernels and settings.
+
+For a faster preview, use `pipe.use_taef1()` or `--taef1` with BF16, GGUF or
+ConvRot. This downloads [TAEF1](https://huggingface.co/madebyollin/taef1)
+and replaces both VAE stages. It can soften textures and change color. Load
+a new pipeline to return to the default FLUX VAE.
+
 ## ComfyUI
 
 Search for **Kandinsky ImageSR 2.0** in ComfyUI Manager or run

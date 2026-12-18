@@ -56,6 +56,18 @@ class LoadKandinskyImageSR(io.ComfyNode):
                     optional=True,
                     tooltip="PyTorch SDPA by default. Select FlashAttention-3 on a supported Hopper GPU",
                 ),
+                io.Boolean.Input(
+                    "accelerate",
+                    default=False,
+                    optional=True,
+                    tooltip="Optimized path for the original baked model. Flash always uses neighborhood attention.",
+                ),
+                io.Boolean.Input(
+                    "taef1",
+                    default=False,
+                    optional=True,
+                    tooltip="Use madebyollin/taef1. Lower latency, potentially softer fine detail.",
+                ),
             ],
             outputs=[ImageSRModel.Output("imagesr_model")],
         )
@@ -71,6 +83,8 @@ class LoadKandinskyImageSR(io.ComfyNode):
         compile_vae_encoder: bool = False,
         compile_dit: bool = False,
         attention: str = AttentionBackend.NATIVE.value,
+        accelerate: bool = False,
+        taef1: bool = False,
     ) -> io.NodeOutput:
         if Version(diffusers_version) < Version("0.41.0"):
             raise RuntimeError(
@@ -94,9 +108,17 @@ class LoadKandinskyImageSR(io.ComfyNode):
                 pipe = load_quantized_pipeline(model, weights, "cpu")
         else:
             pipe = KandinskyImageSRPipeline.from_pretrained(model, dtype=torch.bfloat16)
+        if taef1:
+            pipe.use_taef1()
+        flash = getattr(pipe.transformer.config, "flash_layout", None) is not None
+        if flash or accelerate:
+            if compile_dit or attention not in ("auto", "native"):
+                raise ValueError("Flash and accelerated mode require native attention and compile_dit off")
+            pipe.enable_acceleration()
         # Diffusers also sets a process-wide default. Restore it for other ComfyUI models.
-        with attention_backend():
-            configure_attention(pipe.transformer, AttentionBackend(attention), device)
+        if not (flash or accelerate):
+            with attention_backend():
+                configure_attention(pipe.transformer, AttentionBackend(attention), device)
         if compile_vae_decoder:
             pipe.compile_vae_decoder()
         if compile_vae_encoder:

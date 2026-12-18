@@ -128,14 +128,55 @@ def _gpu_seconds(image: Image.Image, scale: int) -> int:
     return max(30, 15 + math.ceil(0.75 * tiles_x * tiles_y))
 
 
+TAEF1_REVISION = "b1b2d00e9e440cfbf3dedb34266864da86016ceb"
+
+
+def variants(original, flash_revision=None):
+    """Reuse the transformer between VAE selections without mutating an active pipeline."""
+    import logging
+
+    from diffusers import AutoencoderTiny
+
+    device = original._execution_device
+    nets = {"original": original.enable_acceleration()}
+    if flash_revision:
+        try:
+            nets["flash"] = (
+                KandinskyImageSRPipeline.from_pretrained(
+                    MODEL_ID + "-Flash", revision=flash_revision, dtype=torch.bfloat16, vae=original.vae, token=False
+                )
+                .to(device)
+                .enable_acceleration()
+            )
+        except (OSError, ValueError, RuntimeError, ImportError):
+            logging.exception("Flash could not be loaded")
+    try:
+        tiny = AutoencoderTiny.from_pretrained(
+            "madebyollin/taef1", revision=TAEF1_REVISION, dtype=torch.bfloat16, token=False, use_safetensors=True
+        ).to(device=device, memory_format=torch.channels_last)
+        for key, p in list(nets.items()):
+            nets[key + "-taef1"] = KandinskyImageSRPipeline(
+                transformer=p.transformer,
+                vae=tiny,
+                one_step_t_by_factor=dict(p.config.one_step_t_by_factor),
+                overlap=p.config.overlap,
+                upscale_factors=p.upscale_factors,
+            )
+    except (OSError, ValueError, RuntimeError, ImportError):
+        logging.exception("TAEF1 could not be loaded")
+    return nets
+
+
 def build_demo(pipeline: KandinskyImageSRPipeline) -> gr.Blocks:
     factors = pipeline.upscale_factors
 
-    @GPU(duration=lambda image, scale, creativity: _gpu_seconds(image, scale))
-    def upscale_one(image: Image.Image, scale: int, creativity: int) -> Image.Image:
-        return pipeline(image, upscale_factor=scale, creativity=creativity).images[0]
+    pipelines = variants(pipeline, os.getenv("ISR_FLASH_REVISION"))
 
-    def enhance(image: Image.Image | None, scale: int, creativity: int):
+    @GPU(duration=lambda image, scale, creativity, variant: _gpu_seconds(image, scale))
+    def upscale_one(image: Image.Image, scale: int, creativity: int, variant: str) -> Image.Image:
+        return pipelines[variant](image, upscale_factor=scale, creativity=creativity).images[0]
+
+    def enhance(image: Image.Image | None, scale: int, creativity: int, variant: str = "original"):
         if image is None:
             raise gr.Error("Upload an image first.")
         if scale not in factors:
@@ -147,11 +188,11 @@ def build_demo(pipeline: KandinskyImageSRPipeline) -> gr.Blocks:
         fitted_size = _fit_input_size(original_size, scale)
         if fitted_size != original_size:
             image = image.resize(fitted_size, resample=Image.Resampling.LANCZOS)
-        result = upscale_one(image, scale, int(creativity))
+        result = upscale_one(image, scale, int(creativity), variant)
         baseline = image if result.size == image.size else image.resize(result.size, resample=Image.Resampling.BICUBIC)
         summary = (
             f"{image.width} × {image.height} → {result.width} × {result.height} px"
-            f" · ×{scale} · Creativity {creativity:g}"
+            f" · {variant} · ×{scale} · Creativity {creativity:g}"
         )
         if fitted_size != original_size:
             summary += f" · Input resized from {original_size[0]} × {original_size[1]} px"
@@ -181,6 +222,12 @@ def build_demo(pipeline: KandinskyImageSRPipeline) -> gr.Blocks:
                     value=4 if 4 in factors else factors[-1],
                     label="Scale",
                 )
+                variant = gr.Dropdown(
+                    list(pipelines),
+                    value="original",
+                    label="Model and autoencoder",
+                    info="TAEF1 is faster and can soften detail.",
+                )
                 creativity = gr.Slider(
                     0, 8, value=4, step=1, label="Creativity", info="0 · Faithful   4 · Default   8 · Creative"
                 )
@@ -207,7 +254,11 @@ def build_demo(pipeline: KandinskyImageSRPipeline) -> gr.Blocks:
             api_visibility="private",
         )
         enhance_btn.click(
-            enhance, [source, scale, creativity], [slider, summary], api_name="enhance", concurrency_id="imagesr"
+            enhance,
+            [source, scale, creativity, variant],
+            [slider, summary],
+            api_name="enhance",
+            concurrency_id="imagesr",
         ).success(lambda: gr.update(visible=True), outputs=inspect_btn, queue=False, api_visibility="private")
         inspect_btn.click(
             js="() => { document.querySelector('#imagesr-details details')?.showDetails?.(); return []; }",

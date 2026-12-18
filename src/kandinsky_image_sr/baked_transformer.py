@@ -107,6 +107,7 @@ class KandinskyImageSRBakedTransformer3DModel(ModelMixin, ConfigMixin):
         baked_timesteps: tuple[float, ...] | list[float] = (0.15, 0.244),
         baked_latent_size: int = 128,
         baked_visual_modulation: bool = False,
+        flash_layout: list[list[int]] | None = None,
     ) -> None:
         super().__init__()
         if not baked_timesteps:
@@ -134,6 +135,18 @@ class KandinskyImageSRBakedTransformer3DModel(ModelMixin, ConfigMixin):
                 for _ in range(num_visual_blocks)
             ]
         )
+        if flash_layout is not None:
+            if len(flash_layout) != num_visual_blocks or num_visual_blocks != 47 or not baked_visual_modulation:
+                raise ValueError("Flash requires 47 blocks and baked visual modulation")
+            self.bridge = nn.Linear(model_dim, model_dim, bias=False)
+            self.register_buffer("bridge_bias", torch.zeros(model_dim, dtype=torch.float32))
+            for block, (heads, width) in zip(self.visual_transformer_blocks, flash_layout, strict=True):
+                attn = block.self_attention
+                del attn.to_query, attn.to_key, attn.to_value
+                inner = heads * head_dim
+                attn.qkv = nn.Linear(model_dim, inner * 3)
+                attn.out_layer = nn.Linear(inner, model_dim)
+                block.feed_forward = Kandinsky5FeedForward(model_dim, width)
         self.out_layer = Kandinsky5OutLayer(model_dim, time_dim, out_visual_dim, patch_size)
         self.register_buffer("time_embed_table", torch.zeros(len(self.baked_timesteps), time_dim, dtype=torch.float32))
 
@@ -180,7 +193,10 @@ class KandinskyImageSRBakedTransformer3DModel(ModelMixin, ConfigMixin):
         baked_timestep_indices: torch.Tensor | None = None,
     ) -> Transformer2DModelOutput | torch.Tensor:
         del encoder_hidden_states, pooled_projections, text_rope_pos
-        if hidden_states.shape[2:4] != (self.baked_latent_size, self.baked_latent_size):
+        if self.config.flash_layout is None and hidden_states.shape[2:4] != (
+            self.baked_latent_size,
+            self.baked_latent_size,
+        ):
             raise ValueError(
                 f"baked transformer expects {self.baked_latent_size}x{self.baked_latent_size} latents, "
                 f"got {tuple(hidden_states.shape[2:4])}"
@@ -201,6 +217,11 @@ class KandinskyImageSRBakedTransformer3DModel(ModelMixin, ConfigMixin):
             self._timestep_indices(timestep) if baked_timestep_indices is None else baked_timestep_indices
         )
         time_embed = self.time_embed_table.index_select(0, timestep_indices)
+        if self.config.flash_layout is not None or getattr(self, "accelerated", False):
+            from .fast import predict
+
+            output = predict(self, hidden_states, timestep_indices, time_embed)
+            return Transformer2DModelOutput(sample=output) if return_dict else output
         visual_embed = self.visual_embeddings(hidden_states)
         visual_shape = visual_embed.shape[:-1]
         visual_rope = self.visual_rope_embeddings(visual_shape, visual_rope_pos, scale_factor)

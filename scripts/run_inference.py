@@ -42,6 +42,8 @@ class InferenceConfig(BaseModel):
     compile_vae_decoder: bool = False
     compile_vae_encoder: bool = False
     autotune_vae: bool = False
+    accelerate: bool = False
+    taef1: bool = False
     compile_dit: bool = False
     device: str = "cuda"
     secondary_device: str | None = None
@@ -63,11 +65,22 @@ def load_pipeline(config: InferenceConfig) -> KandinskyImageSRPipeline:
         pipe = KandinskyImageSRPipeline.from_pretrained(config.model, dtype=torch.bfloat16).to(device)
     else:
         pipe = load_quantized_pipeline(config.model, config.transformer_weights, device)
+    if config.taef1:
+        pipe.use_taef1()
+    flash = getattr(pipe.transformer.config, "flash_layout", None) is not None
+    if config.accelerate or flash:
+        if config.compile_dit or config.attention not in (AttentionBackend.NATIVE, AttentionBackend.AUTO):
+            raise ValueError("Flash and --accelerate require native attention and --compile-dit off")
+        pipe.enable_acceleration()
     if config.compile_vae_decoder or config.autotune_vae:
         pipe.compile_vae_decoder(autotune=config.autotune_vae)
     if config.compile_vae_encoder or config.autotune_vae:
         pipe.compile_vae_encoder(autotune=config.autotune_vae)
-    backend = configure_attention(pipe.transformer, config.attention, device)
+    backend = (
+        AttentionBackend.NATIVE
+        if flash or config.accelerate
+        else configure_attention(pipe.transformer, config.attention, device)
+    )
     if config.compile_dit:
         pipe.compile_transformer_blocks()
     logger.info("Attention backend: {} (requested: {})", backend.value, config.attention.value)
@@ -125,6 +138,8 @@ def run(config: InferenceConfig) -> None:
 @click.option("--compile-vae-decoder", is_flag=True, help="Compile the decoder on the first image.")
 @click.option("--compile-vae-encoder", is_flag=True, help="Compile the encoder on the first image.")
 @click.option("--autotune-vae", is_flag=True, help="Compile and autotune both VAE stages on the first image.")
+@click.option("--accelerate", is_flag=True, help="Optimized original model inference. Automatic for Flash.")
+@click.option("--taef1", is_flag=True, help="Use the optional tiny autoencoder instead of FLUX.")
 @click.option("--compile-dit", is_flag=True, help="Compile repeated transformer blocks on the first image.")
 @click.option(
     "--attention",

@@ -59,6 +59,13 @@ before PNG export.
 In the same compiled BF16 configuration, a paired 2K → 8K ×4 run took
 19.56 s on one H100 and 11.88 s on two H100s.
 
+## Inference presets
+
+The original 4B pipeline runs with acceleration enabled. Choose
+`original-taef1` for a faster preview with some loss of detail. Set
+`ISR_FLASH_REVISION` to an accessible Flash revision to add the two Flash
+presets. The app keeps the original model available if optional downloads fail.
+
 ## Deploy
 
 Deploy this directory at the Space repo root alongside `LICENSE` and the
