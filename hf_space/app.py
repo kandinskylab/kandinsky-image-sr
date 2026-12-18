@@ -128,6 +128,7 @@ def _gpu_seconds(image: Image.Image, scale: int) -> int:
     return max(30, 15 + math.ceil(0.75 * tiles_x * tiles_y))
 
 
+FLASH_REVISION = "1044f725326bec47b4015bf12196fee7cfb3a792"
 TAEF1_REVISION = "b1b2d00e9e440cfbf3dedb34266864da86016ceb"
 
 
@@ -170,7 +171,7 @@ def variants(original, flash_revision=None):
 def build_demo(pipeline: KandinskyImageSRPipeline) -> gr.Blocks:
     factors = pipeline.upscale_factors
 
-    pipelines = variants(pipeline, os.getenv("ISR_FLASH_REVISION"))
+    pipelines = variants(pipeline, os.getenv("ISR_FLASH_REVISION", FLASH_REVISION))
 
     @GPU(duration=lambda image, scale, creativity, variant: _gpu_seconds(image, scale))
     def upscale_one(image: Image.Image, scale: int, creativity: int, variant: str) -> Image.Image:

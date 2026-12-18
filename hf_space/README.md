@@ -11,10 +11,14 @@ suggested_hardware: zero-a10g
 short_description: One-step image enhancement and super-resolution
 license: mit
 models:
+  - kandinskylab/Kandinsky-ImageSR-2.0-Flash
+  - madebyollin/taef1
   - kandinskylab/Kandinsky-ImageSR-2.0
 ---
 
 # Kandinsky ImageSR 2.0
+
+Choose the original 4B model or [Flash 2B](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash) in the model selector. The optional TAEF1 variants can soften textures. Set `ISR_FLASH_REVISION` to an empty string to load only the original model.
 
 Choose ×1 (Enhance) to keep the input resolution, or upscale by ×2 or ×4.
 The left preview shows the input for ×1 and bicubic interpolation for ×2 and ×4.
@@ -62,9 +66,8 @@ In the same compiled BF16 configuration, a paired 2K → 8K ×4 run took
 ## Inference presets
 
 The original 4B pipeline runs with acceleration enabled. Choose
-`original-taef1` for a faster preview with some loss of detail. Set
-`ISR_FLASH_REVISION` to an accessible Flash revision to add the two Flash
-presets. The app keeps the original model available if optional downloads fail.
+`original-taef1` for a faster preview with some loss of detail. Choose
+`flash` or `flash-taef1` for the pinned 2B model. The app keeps the original model available if optional downloads fail.
 
 ## Deploy
 

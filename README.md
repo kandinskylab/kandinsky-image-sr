@@ -27,6 +27,8 @@
 
 # Kandinsky ImageSR 2.0
 
+**New · [ImageSR 2.0 Flash](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash)** · 2B parameters, one step. [Benchmarks and setup](#kandinsky-imagesr-20-flash) · [ComfyUI workflow](comfyui/example_workflows/Kandinsky%20ImageSR%202.0%20Flash.json)
+
 Diffusers-native inference pipeline for the Kandinsky Image Super-Resolution 2.0 model.
 A single transformer serves native-resolution enhancement (`x1`) and `x2`/`x4`
 upscaling. The BF16 release includes precomputed zero-text conditioning and
@@ -42,6 +44,59 @@ visual modulation for 26 timesteps.
 
 For video upscaling, see **Kandinsky 6.0 Video Super-Resolution**.
 [Demo](https://huggingface.co/spaces/kandinskylab/Kandinsky-6.0-VSR-Demo) · [Model](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers) · [GitHub](https://github.com/kandinskylab/kandinsky-video-sr)
+
+## Kandinsky ImageSR 2.0 Flash
+
+[Watch Flash](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash/blob/main/assets/flash.mp4) · [Raw measurements](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash/blob/main/assets/benchmark.json)
+
+[BF16](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash) · [GGUF Q8_0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash-GGUF) · [INT8 ConvRot](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash-INT8-ConvRot) · [W4A8 ConvRot](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash-W4A8-ConvRot)
+
+Flash is a one-step, prompt-free 2B image super-resolution model. Choose ×1 for
+native-resolution enhancement or ×2 and ×4 for upscaling. Creativity ranges from 0 to 8
+with level 4 as the default. One set of weights handles all three scales.
+
+The compressed transformer has 47 visual blocks with different attention and feed-forward widths.
+It uses sliding 31 × 31 token neighborhoods at dilation 1. A shared latent grid avoids running the
+transformer repeatedly on overlapping RGB tiles. The VAE blends overlapping patches with
+boundary-aware Hann weights. Wavelet correction brings low frequencies back toward the input.
+Fine textures and lettering can be synthesized. Check results at the intended viewing size.
+
+Use a CUDA-enabled PyTorch build with BF16 support. For fast neighborhood
+attention, install a [NATTEN](https://natten.org/) wheel matching PyTorch and CUDA.
+Without NATTEN the runtime uses slower PyTorch neighborhood attention.
+Flash uses a single device. Keep DiT compilation off and attention set to native.
+
+```bash
+python scripts/run_inference.py --input input.png --output output.png \
+    --model kandinskylab/Kandinsky-ImageSR-2.0-Flash --upscale-factor 4 --creativity 4
+```
+
+| Model | VAE | 256² → 1024² | 1024² → 4096² | Speedup at 4096² |
+|---|---|---:|---:|---:|
+| Original 4B | FLUX | 0.337 s | 7.98 s | 1.00× |
+| Accelerated 4B | FLUX | 0.253 s | 6.02 s | 1.32× |
+| Flash 2B | FLUX | 0.204 s | 4.58 s | 1.74× |
+| Accelerated 4B | TAEF1 | 0.104 s | 2.38 s | 3.35× |
+| Flash 2B | TAEF1 | 0.060 s | 0.88 s | 9.02× |
+
+Single NVIDIA H100 80 GB, PyTorch 2.10.0+cu128, BF16, ×4, Creativity 4.
+Median of three warm runs, CPU image input to CPU tensor, excluding loading and PNG export.
+No torch.compile or FlashAttention-3. Accelerated runs use Triton. Flash also uses NATTEN 0.21.7.
+Speedups use unrounded times and the original eager 4B with FLUX as the baseline.
+With the same FLUX VAE, Flash is 1.31× as fast as accelerated 4B at 4096².
+TAEF1 replaces the encoder and decoder and can change textures and color.
+These measurements do not compare against the separate compiled 4B configuration.
+
+### Larger square outputs
+
+| Input → output | Original 4B | Flash 2B | Flash 2B + TAEF1 |
+|---|---:|---:|---:|
+| 1536² → 6144² | 20.53 s | 11.02 s (1.86×) | 2.05 s (9.99×) |
+| 2048² → 8192² | 38.69 s | 20.91 s (1.85×) | 4.11 s (9.40×) |
+
+The largest speedup in these tests includes a change of autoencoder. With the original VAE,
+Flash took 11.02 s at 6144². Peak PyTorch allocation for Flash BF16 rose from 8.38 GiB at
+4096² to 13.81 GiB at 6144² and 21.41 GiB at 8192². Results depend on image shape and GPU.
 
 ## Faster inference with the original 4B model
 
