@@ -1,5 +1,7 @@
 # Kandinsky ImageSR 2.0 for ComfyUI
 
+[Watch the Flash 2B video](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash/blob/main/assets/flash.mp4)
+
 Enhance images at their original resolution (1x) or upscale by 2x or 4x with
 creativity levels 0 through 8. The workflow uses ComfyUI's `IMAGE` type for
 input and output. ComfyUI manages GPU residency for the ImageSR transformer and VAE.

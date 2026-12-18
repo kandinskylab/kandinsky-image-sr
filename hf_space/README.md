@@ -18,6 +18,8 @@ models:
 
 # Kandinsky ImageSR 2.0
 
+[Watch the Flash 2B video](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash/blob/main/assets/flash.mp4)
+
 Choose the original 4B model or [Flash 2B](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash) in the model selector. The optional TAEF1 variants can soften textures. Set `ISR_FLASH_REVISION` to an empty string to load only the original model.
 
 Choose ×1 (Enhance) to keep the input resolution, or upscale by ×2 or ×4.

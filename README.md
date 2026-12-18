@@ -1,9 +1,9 @@
 <div align="center">
-  <a href="https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0/blob/main/assets/promo.mp4">
-    <img src="assets/promo_poster.png" width="100%" alt="Kandinsky Super Resolution 2.0 promo video">
+  <a href="https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash/blob/main/assets/flash.mp4">
+    <img src="assets/flash_poster.png" width="100%" alt="Kandinsky ImageSR 2.0 Flash — Image Super-Resolution">
   </a>
   <br>
-  <a href="https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0/blob/main/assets/promo.mp4"><b>▶ Watch the video</b></a>
+  <a href="https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash/blob/main/assets/flash.mp4"><b>▶ Watch ImageSR 2.0 Flash</b></a>
 </div>
 
 <br>
