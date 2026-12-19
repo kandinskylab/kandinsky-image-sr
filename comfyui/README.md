@@ -49,10 +49,9 @@ and select an input in **Load Image**. Choose the scale and creativity in
 **Upscale with Kandinsky ImageSR 2.0**. Level 4 is the model default and
 uses a timestep of 0.05 at ×1.
 
-## Faster previews and Flash bundles
+## Flash 2B and faster previews
 
-The source loader adds two optional switches after the existing widgets.
-Older workflows keep their original defaults. Install [Registry version 0.2.0 or later](https://registry.comfy.org/nodes/kandinsky-imagesr) or update the Git checkout.
+Install [Registry version 0.2.1 or later](https://registry.comfy.org/nodes/kandinsky-imagesr) for the bundled **Kandinsky ImageSR 2.0 Flash** example. Version 0.2.0 can run the [separate Flash workflow](https://github.com/kandinskylab/kandinsky-image-sr/releases/download/v1.2.0/Flash.json). Older workflows keep their original defaults.
 
 - Enable **accelerate** for the original baked 4B model. Leave **attention** at
   `native` and **compile_dit** off. Results can differ slightly from the default.
@@ -61,7 +60,7 @@ Older workflows keep their original defaults. Install [Registry version 0.2.0 or
   [TAEF1](https://huggingface.co/madebyollin/taef1). Leave it off for fine texture.
 - Open the [Flash example](example_workflows/Kandinsky%20ImageSR%202.0%20Flash.json). Set **model** to `kandinskylab/Kandinsky-ImageSR-2.0-Flash` or a local directory. Select a matching
   GGUF or ConvRot file in **transformer_weights** only if using quantization.
-  Neighborhood attention is automatic. Install a matching [NATTEN](https://natten.org/)
+  Leave **attention** at `native` and **compile_dit** off. Neighborhood attention is automatic. Install a matching [NATTEN](https://natten.org/)
   build for speed. Without it, the loader uses slower PyTorch neighborhood attention.
 
 ## Models
