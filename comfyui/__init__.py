@@ -2,21 +2,78 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+import folder_paths
 import torch
 from comfy import model_management, model_patcher
 from comfy_api.latest import ComfyExtension, io
-from diffusers import __version__ as diffusers_version
-from diffusers.models.attention_dispatch import attention_backend
 from packaging.version import Version
 
-from kandinsky_image_sr import KandinskyImageSRPipeline
-from kandinsky_image_sr.attention import AttentionBackend, configure_attention
+if TYPE_CHECKING:
+    from kandinsky_image_sr import KandinskyImageSRPipeline
 
 DEFAULT_MODEL = "kandinskylab/Kandinsky-ImageSR-2.0"
 ImageSRModel = io.Custom("KANDINSKY_IMAGESR_MODEL")
+
+
+def _load_bundled_runtime():
+    name = "kandinsky_image_sr"
+    if name in sys.modules:
+        return
+    # Registry packages ship the runtime beside this file. Git installs keep it in src/.
+    node_dir = Path(__file__).resolve().parent
+    package_dir = node_dir / name
+    if not package_dir.is_dir():
+        package_dir = node_dir.parent / "src" / name
+    if not package_dir.is_dir():
+        return  # Standalone node folder with a separately installed runtime.
+    spec = spec_from_file_location(name, package_dir / "__init__.py", submodule_search_locations=[str(package_dir)])
+    if spec is None or spec.loader is None:
+        raise ImportError("Cannot load the bundled Kandinsky ImageSR runtime")
+    module = module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        del sys.modules[name]
+        raise
+
+
+def _unquote(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        return value[1:-1]
+    return value
+
+
+def _resolve_weights(value: str) -> Path:
+    value = _unquote(value)
+    if not value.strip():
+        raise ValueError("Clear transformer_weights for BF16 or select a local transformer file.")
+    path = Path(value).expanduser()
+    if not path.exists() and not path.is_absolute():
+        # Keep existing explicit paths working. Resolve example workflow filenames via ComfyUI.
+        relative = value.replace("\\", "/")
+        for prefix in ("models/diffusion_models/", "diffusion_models/"):
+            if relative.startswith(prefix):
+                relative = relative[len(prefix) :]
+                break
+        found = folder_paths.get_full_path("diffusion_models", relative)
+        if found:
+            path = Path(found)
+    if path.is_dir() or (path.is_file() and path.suffix.lower() in {".gguf", ".safetensors"}):
+        return path
+    if path.is_file():
+        raise ValueError(f"Expected a .gguf or ConvRot .safetensors file in transformer_weights, got {value!r}.")
+    raise FileNotFoundError(
+        f"ImageSR transformer_weights not found: {value!r}. Use an absolute path on the ComfyUI host "
+        "or a filename under models/diffusion_models. For BF16 leave transformer_weights empty."
+    )
 
 
 @dataclass(frozen=True)
@@ -37,7 +94,7 @@ class LoadKandinskyImageSR(io.ComfyNode):
                 io.String.Input(
                     "transformer_weights",
                     default="",
-                    tooltip="Optional ImageSR GGUF, INT8/W4A8 ConvRot or FP8 transformer",
+                    tooltip="ImageSR GGUF or ConvRot filename in diffusion_models, absolute file path or FP8 directory",
                 ),
                 io.Boolean.Input("compile_vae_decoder", default=False, tooltip="Compile the decoder on the first run"),
                 io.Boolean.Input(
@@ -51,8 +108,8 @@ class LoadKandinskyImageSR(io.ComfyNode):
                 ),
                 io.Combo.Input(
                     "attention",
-                    options=[backend.value for backend in AttentionBackend],
-                    default=AttentionBackend.NATIVE.value,
+                    options=["auto", "flash", "flash3", "native"],
+                    default="native",
                     optional=True,
                     tooltip="PyTorch SDPA by default. Select FlashAttention-3 on a supported Hopper GPU",
                 ),
@@ -82,10 +139,14 @@ class LoadKandinskyImageSR(io.ComfyNode):
         compile_vae_decoder: bool,
         compile_vae_encoder: bool = False,
         compile_dit: bool = False,
-        attention: str = AttentionBackend.NATIVE.value,
+        attention: str = "native",
         accelerate: bool = False,
         taef1: bool = False,
     ) -> io.NodeOutput:
+        try:
+            from diffusers import __version__ as diffusers_version
+        except ImportError as error:
+            raise RuntimeError("Install Diffusers >= 0.41.0 in ComfyUI's Python and restart ComfyUI.") from error
         if Version(diffusers_version) < Version("0.41.0"):
             raise RuntimeError(
                 f"Kandinsky ImageSR requires Diffusers 0.41.0 or newer (found {diffusers_version}). "
@@ -96,12 +157,24 @@ class LoadKandinskyImageSR(io.ComfyNode):
             raise ValueError("Kandinsky ImageSR currently requires a CUDA device with bfloat16 support.")
         if not torch.cuda.is_bf16_supported(including_emulation=False):
             raise ValueError(f"Kandinsky ImageSR requires native bfloat16 on {torch.cuda.get_device_name(device)}.")
-        model = model.strip()
-        weights = transformer_weights.strip()
-        if weights:
+        model = _unquote(model)
+        weights = _resolve_weights(transformer_weights) if transformer_weights.strip() else None
+        try:
+            _load_bundled_runtime()
+            from diffusers.models.attention_dispatch import attention_backend
+
+            from kandinsky_image_sr import KandinskyImageSRPipeline
+            from kandinsky_image_sr.attention import AttentionBackend, configure_attention
+        except (ImportError, OSError, RuntimeError) as error:
+            raise RuntimeError(
+                f"ImageSR could not load its dependencies in {sys.executable}. "
+                "Check the traceback for a missing package or an extension built for another Python/PyTorch "
+                f"version (e.g. xFormers or FlashAttention). Original error: {error}"
+            ) from error
+        if weights is not None:
             from kandinsky_image_sr.quantization import load_quantized_pipeline
 
-            if Path(weights).is_dir():
+            if weights.is_dir():
                 model_management.free_memory(12 << 30, device)
                 pipe = load_quantized_pipeline(model, weights, device)
             else:
