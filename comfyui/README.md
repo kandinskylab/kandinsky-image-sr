@@ -73,6 +73,13 @@ absolute path to a local Diffusers bundle containing `model_index.json`. The
 first run downloads the model when using a Hub ID. For local weights, enter the
 local directory in the loader.
 
+For **transformer_weights**, use an absolute path on the computer running ComfyUI.
+From version 0.2.2 you can also put the file in `ComfyUI/models/diffusion_models`
+or a configured `diffusion_models` search folder and enter its filename, including
+any subfolder. The INT8 example uses `Kandinsky-ImageSR-2.0-INT8-ConvRot.safetensors`.
+Leave **transformer_weights** empty for BF16. **model** supplies the VAE and
+configuration even when the transformer is quantized.
+
 The published model ID supports all three scales. To pin the model for local use,
 download the [BF16 bundle with baked modulation](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0/tree/44f95143faaac940723baba66e82ad01e8f0cba7)
 and enter its local path in **model**. Use the same Python environment as ComfyUI.
@@ -117,7 +124,7 @@ INT8 ConvRot requires Comfy Kitchen 0.2.42 or newer, installed as a node depende
 
 ### W4A8 ConvRot
 
-Install the node from source using the instructions above. Download the
+Use Registry version 0.2.1 or later, or install from source. Download the
 [W4A8 ConvRot weights](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-W4A8-ConvRot).
 Open the ConvRot workflow and set **transformer_weights** to the local W4A8
 Safetensors file. Keep `kandinskylab/Kandinsky-ImageSR-2.0` in **model**.
@@ -125,6 +132,23 @@ The checkpoint supports ×1, ×2 and ×4 with Creativity levels 0 through 8.
 
 The transformer uses packed 4-bit weights and INT8 activations in its block
 projections. The VAE runs in BF16. See the model card for memory and timings.
+
+## Troubleshooting
+
+- **Weights not found**. Check the path on the ComfyUI host. For a remote workflow
+  a path on the client machine will only work if the host can access it at the same path.
+  An individual transformer file belongs in **transformer_weights**. A local
+  **model** directory needs `model_index.json`, the transformer config and the VAE.
+- **PyInit__C or DLL load error**. Inspect the first failing extension in the traceback.
+  Run `python -m pip check` and `python -c "import torch; print(torch.__version__, torch.version.cuda)"`
+  with ComfyUI's Python. Check the named extension against that Python and PyTorch build.
+  Native attention does not require FlashAttention or xFormers. An incompatible
+  installed extension can still break Diffusers imports.
+- **Grid artifacts in a manual Original 4B graph**. Try the bundled Original workflow
+  with the original input. For a manual graph, resize with bicubic, split RGB into
+  1024 × 1024 tiles with 256 px overlap, run regular VAE Encode, sampling and VAE
+  Decode per tile, then merge with the same overlap. Tiling just the VAE still
+  gives the transformer a full-frame latent. Flash uses a shared latent.
 
 ## H100 inference time
 
