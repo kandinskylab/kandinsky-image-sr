@@ -127,7 +127,8 @@ a new pipeline to return to the default FLUX VAE.
 
 Search for **Kandinsky ImageSR 2.0** in ComfyUI Manager or run
 `comfy node registry-install kandinsky-imagesr`. Restart ComfyUI, then open the
-[example workflow](comfyui/example_workflows/Kandinsky%20ImageSR%202.0.json).
+[Original 4B workflow](comfyui/example_workflows/Kandinsky%20ImageSR%202.0.json).
+To speed up the same weights, download the [Accelerated 4B workflow](comfyui/example_workflows/Kandinsky%20ImageSR%202.0%20-%20Accelerated%204B.json) or enable **accelerate** in the loader.
 See the [ComfyUI setup guide](comfyui/README.md) for BF16, GGUF, INT8 ConvRot, and W4A8 ConvRot.
 
 ## Install

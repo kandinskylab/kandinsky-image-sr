@@ -49,12 +49,15 @@ and select an input in **Load Image**. Choose the scale and creativity in
 **Upscale with Kandinsky ImageSR 2.0**. Level 4 is the model default and
 uses a timestep of 0.05 at ×1.
 
-## Flash 2B and faster previews
+## Accelerated 4B, Flash 2B and faster previews
 
 Install [Registry version 0.2.1 or later](https://registry.comfy.org/nodes/kandinsky-imagesr) for the bundled **Kandinsky ImageSR 2.0 Flash** example. Version 0.2.0 can run the [separate Flash workflow](https://github.com/kandinskylab/kandinsky-image-sr/releases/download/v1.2.0/Flash.json). Older workflows keep their original defaults.
 
-- Enable **accelerate** for the original baked 4B model. Leave **attention** at
-  `native` and **compile_dit** off. Results can differ slightly from the default.
+- Download the [Accelerated 4B workflow](example_workflows/Kandinsky%20ImageSR%202.0%20-%20Accelerated%204B.json)
+  separately or enable **accelerate** in the Original 4B loader. Keep **attention**
+  at `native` and **compile_dit** off. This uses the same baked 4B weights, full
+  attention within each tile, 25% overlap and the FLUX VAE. Numerical results
+  can differ slightly from the default.
 - Enable **taef1** with any supported transformer to use the tiny autoencoder
   for both encoding and decoding. The first run downloads
   [TAEF1](https://huggingface.co/madebyollin/taef1). Leave it off for fine texture.
