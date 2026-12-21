@@ -27,6 +27,18 @@ class AttentionConfigurable(Protocol):
     def set_attention_backend(self, backend: str) -> None: ...
 
 
+def inference_options(device: torch.device, backend: AttentionBackend) -> tuple[torch.dtype, AttentionBackend]:
+    """Select precision for the execution GPU, even when weights are staged on CPU."""
+    if device.type == "cuda":
+        # is_bf16_supported queries the current GPU, which may differ from ComfyUI's selection.
+        with torch.cuda.device(device):
+            if not torch.cuda.is_bf16_supported(including_emulation=False):
+                if backend not in (AttentionBackend.NATIVE, AttentionBackend.AUTO):
+                    raise ValueError("Select native or auto attention for the CUDA FP16 fallback.")
+                return torch.float16, AttentionBackend.NATIVE
+    return torch.bfloat16, backend
+
+
 def configure_attention(
     transformer: AttentionConfigurable, backend: AttentionBackend, device: torch.device
 ) -> AttentionBackend:

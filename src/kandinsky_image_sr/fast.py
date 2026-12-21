@@ -1,6 +1,7 @@
-"""Single-image BF16 inference. Flash uses sliding two-dimensional neighborhoods."""
+"""Single-image inference. Flash uses sliding two-dimensional neighborhoods."""
 
 import contextlib
+import functools
 import math
 import warnings
 
@@ -39,7 +40,7 @@ def neighborhood_sdpa(q, k, v, window):
 def neighborhood(q, k, v):
     window = min(31, q.shape[1], q.shape[2])
     window -= 1 - window % 2
-    if q.is_cuda and window == 31:
+    if q.is_cuda and q.dtype == torch.bfloat16 and window == 31:
         try:
             from natten.functional import na2d
 
@@ -64,12 +65,12 @@ def _rope(h, w, device):
 
 
 def _rotate(t, norm, rope):
-    t = F.rms_norm(t.float(), (128,), norm.weight.float(), eps=norm.eps).bfloat16()
-    return (rope * t.float().unflatten(-1, (64, 2)).unsqueeze(-2)).sum(-1).flatten(-2).bfloat16()
+    t = F.rms_norm(t.float(), (128,), norm.weight.float(), eps=norm.eps).to(t.dtype)
+    return (rope * t.float().unflatten(-1, (64, 2)).unsqueeze(-2)).sum(-1).flatten(-2).to(t.dtype)
 
 
-def _norm(x, shift, scale):
-    return (F.layer_norm(x, (2560,)) * (1 + scale.float()) + shift.float()).bfloat16()
+def _norm(x, shift, scale, dtype):
+    return (F.layer_norm(x, (2560,)) * (1 + scale.float()) + shift.float()).to(dtype)
 
 
 def _add(x, y, g, b=None):
@@ -84,13 +85,19 @@ def predict(model, hidden, indices, time_embed):
     x = model.visual_embeddings(hidden).reshape(1, h * w, 2560).float()
     rope = _rope(h, w, x.device)
     fused = None
-    if x.is_cuda and getattr(model, "use_fused", True) and torch.cuda.get_device_capability(x.device)[0] >= 8:
+    if (
+        x.is_cuda
+        and hidden.dtype == torch.bfloat16
+        and getattr(model, "use_fused", True)
+        and torch.cuda.get_device_capability(x.device)[0] >= 8
+    ):
         with contextlib.suppress(ImportError, OSError):
             from . import _fused as fused
-    norm, update = (fused.norm, fused.update) if fused else (_norm, _add)
+    norm = fused.norm if fused else functools.partial(_norm, dtype=hidden.dtype)
+    update = fused.update if fused else _add
     for i, block in enumerate(model.visual_transformer_blocks):
         if flash and i == 35:
-            x.add_(model.bridge(x.bfloat16()).float()).add_(model.bridge_bias)
+            x.add_(model.bridge(x.to(hidden.dtype)).float()).add_(model.bridge_bias)
         m = block.visual_modulation_table.index_select(0, indices).view(1, 1, -1).chunk(6, -1)
         bias = block.xattn_bias_table.index_select(0, indices).view(1, 1, -1)
         a = block.self_attention

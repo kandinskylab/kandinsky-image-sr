@@ -9,6 +9,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from kandinsky_image_sr import attention
+
 COMFY = Path(__file__).resolve().parents[1] / "comfyui"
 
 
@@ -71,3 +73,38 @@ def test_invalid_weights_and_local_directory(node, tmp_path):
 def test_missing_diffusers_is_reported_at_load_time(node):
     with pytest.raises(RuntimeError, match="Install Diffusers"):
         node.LoadKandinskyImageSR.execute(node.DEFAULT_MODEL, "", False)
+
+
+@pytest.mark.parametrize("quantized", [False, True])
+def test_fp16_loader_uses_execution_device_for_cpu_staging(node, monkeypatch, tmp_path, quantized):
+    from contextlib import nullcontext
+
+    import torch
+
+    pipe = SimpleNamespace(transformer=torch.nn.Linear(2, 2), vae=torch.nn.Linear(2, 2))
+    pipe.transformer.config = SimpleNamespace(flash_layout=None)
+    pipe.transformer.set_attention_backend = Mock()
+    load = Mock(return_value=pipe)
+    monkeypatch.setitem(sys.modules, "diffusers", SimpleNamespace(__version__="0.41.0"))
+    monkeypatch.setitem(
+        sys.modules, "diffusers.models.attention_dispatch", SimpleNamespace(attention_backend=nullcontext)
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "kandinsky_image_sr",
+        SimpleNamespace(KandinskyImageSRPipeline=SimpleNamespace(from_pretrained=load)),
+    )
+    monkeypatch.setitem(sys.modules, "kandinsky_image_sr.attention", attention)
+    monkeypatch.setitem(sys.modules, "kandinsky_image_sr.quantization", SimpleNamespace(load_quantized_pipeline=load))
+    node.io.NodeOutput = lambda value: value
+    node.model_management.get_torch_device.return_value = torch.device("cuda:1")
+    monkeypatch.setattr(torch.cuda, "device", lambda device: nullcontext())
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda including_emulation: False)
+    weights = tmp_path / "flash.gguf"
+    weights.touch()
+    node.LoadKandinskyImageSR.execute("bundle", str(weights) if quantized else "", False, attention="auto")
+    if quantized:
+        load.assert_called_once_with("bundle", weights, "cpu", dtype=torch.float16)
+    else:
+        load.assert_called_once_with("bundle", dtype=torch.float16)
+    pipe.transformer.set_attention_backend.assert_called_once_with("native")

@@ -241,3 +241,27 @@ def test_baked_transformer_switches_attention_backend() -> None:
     }
     assert backends == {AttentionBackendName._NATIVE_MATH}
     torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("prebaked", [False, True])
+def test_cuda_fp16_baked_modulation(tmp_path, prebaked):
+    cls = KandinskyImageSRBakedTransformer3DModel
+    tiny_baked_transformer(baked_visual_modulation=prebaked).save_pretrained(tmp_path)
+    model = cls.from_pretrained(tmp_path, dtype=torch.float16).to("cuda")
+    model.bake_visual_modulation()
+    assert model.time_embed_table.dtype == torch.float32
+    assert model.visual_transformer_blocks[0].xattn_bias_table.dtype == torch.float32
+    inputs = model_inputs(0.1)
+    inputs["hidden_states"] = inputs["hidden_states"].to("cuda", torch.float16)
+    inputs["timestep"] = inputs["timestep"].cuda()
+    inputs["visual_rope_pos"] = tuple(p.cuda() for p in inputs["visual_rope_pos"])
+    with pytest.raises(ValueError, match="autocast"):
+        model(**inputs)
+    with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+        out = model(**inputs)
+        inputs["hidden_states"] = inputs["hidden_states"].bfloat16()
+        with pytest.raises(ValueError, match="autocast"):
+            model(**inputs)
+    assert out.shape == inputs["hidden_states"].shape
+    assert torch.isfinite(out).all()

@@ -133,7 +133,7 @@ bias handles the text contribution.
 The export replaces 2.20 GiB of FP32 block modulation parameters with 27.8 MiB
 of BF16 tables. On H100 the output was bit-identical in 24 one-tile-at-a-time
 checks covering all 19 timesteps, both scales and both single- and multi-tile
-images. The exported variant requires BF16 CUDA inference and `tile_batch_size=1`.
+images. The exported variant requires `tile_batch_size=1`. These measurements used BF16 on CUDA.
 The original bundle still supports its usual batch sizes.
 
 For a warmed 1024 × 1024 → 4096 × 4096 run on H100, the modulation tables

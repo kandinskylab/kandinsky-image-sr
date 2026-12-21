@@ -28,3 +28,16 @@ def test_rectangular_hann_preserves_latents():
 def test_wavelet_restores_dc():
     src = torch.full((1, 3, 35, 46), 0.35)
     torch.testing.assert_close(wavelet(src + 0.16, src), src)
+
+
+def test_fp16_flash_normalization_and_rotary():
+    from kandinsky_image_sr.fast import _norm, _rope, _rotate
+
+    x = torch.randn(1, 4, 2560)
+    modulation = torch.zeros(1, 1, 2560, dtype=torch.bfloat16)
+    normalized = _norm(x, modulation, modulation, torch.float16)
+    assert normalized.dtype == torch.float16
+    q = normalized.view(1, 4, 20, 128)
+    rotated = _rotate(q, torch.nn.RMSNorm(128, eps=1e-6), _rope(2, 2, x.device))
+    assert rotated.dtype == torch.float16
+    assert torch.isfinite(rotated).all()

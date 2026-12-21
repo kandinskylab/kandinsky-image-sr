@@ -61,7 +61,10 @@ transformer repeatedly on overlapping RGB tiles. The VAE blends overlapping patc
 boundary-aware Hann weights. Wavelet correction brings low frequencies back toward the input.
 Fine textures and lettering can be synthesized. Check results at the intended viewing size.
 
-Use a CUDA-enabled PyTorch build with BF16 support. For fast neighborhood
+The ComfyUI node and `scripts/run_inference.py` use BF16 when supported natively.
+On older CUDA GPUs such as the RTX 2060, they automatically use FP16 with PyTorch
+attention. When loading the pipeline directly on those cards, pass `dtype=torch.float16`.
+FP16 can produce different fine details. For fast BF16 neighborhood
 attention, install a [NATTEN](https://natten.org/) wheel matching PyTorch and CUDA.
 Without NATTEN the runtime uses slower PyTorch neighborhood attention.
 Flash uses a single device. Keep DiT compilation off and attention set to native.
