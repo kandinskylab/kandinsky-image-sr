@@ -154,9 +154,7 @@ class LoadKandinskyImageSR(io.ComfyNode):
             )
         device = model_management.get_torch_device()
         if device.type != "cuda":
-            raise ValueError("Kandinsky ImageSR currently requires a CUDA device with bfloat16 support.")
-        if not torch.cuda.is_bf16_supported(including_emulation=False):
-            raise ValueError(f"Kandinsky ImageSR requires native bfloat16 on {torch.cuda.get_device_name(device)}.")
+            raise ValueError("Kandinsky ImageSR currently requires a CUDA device.")
         model = _unquote(model)
         weights = _resolve_weights(transformer_weights) if transformer_weights.strip() else None
         try:
@@ -164,23 +162,26 @@ class LoadKandinskyImageSR(io.ComfyNode):
             from diffusers.models.attention_dispatch import attention_backend
 
             from kandinsky_image_sr import KandinskyImageSRPipeline
-            from kandinsky_image_sr.attention import AttentionBackend, configure_attention
+            from kandinsky_image_sr.attention import AttentionBackend, configure_attention, inference_options
         except (ImportError, OSError, RuntimeError) as error:
             raise RuntimeError(
                 f"ImageSR could not load its dependencies in {sys.executable}. "
                 "Check the traceback for a missing package or an extension built for another Python/PyTorch "
                 f"version (e.g. xFormers or FlashAttention). Original error: {error}"
             ) from error
+        dtype, backend = inference_options(device, AttentionBackend(attention))
         if weights is not None:
             from kandinsky_image_sr.quantization import load_quantized_pipeline
 
             if weights.is_dir():
+                if dtype == torch.float16:
+                    raise ValueError("FP8 requires compute capability 8.9 or newer. Use base weights or GGUF.")
                 model_management.free_memory(12 << 30, device)
                 pipe = load_quantized_pipeline(model, weights, device)
             else:
-                pipe = load_quantized_pipeline(model, weights, "cpu")
+                pipe = load_quantized_pipeline(model, weights, "cpu", dtype=dtype)
         else:
-            pipe = KandinskyImageSRPipeline.from_pretrained(model, dtype=torch.bfloat16)
+            pipe = KandinskyImageSRPipeline.from_pretrained(model, dtype=dtype)
         if taef1:
             pipe.use_taef1()
         flash = getattr(pipe.transformer.config, "flash_layout", None) is not None
@@ -191,7 +192,7 @@ class LoadKandinskyImageSR(io.ComfyNode):
         # Diffusers also sets a process-wide default. Restore it for other ComfyUI models.
         if not (flash or accelerate):
             with attention_backend():
-                configure_attention(pipe.transformer, AttentionBackend(attention), device)
+                configure_attention(pipe.transformer, backend, device)
         if compile_vae_decoder:
             pipe.compile_vae_decoder()
         if compile_vae_encoder:

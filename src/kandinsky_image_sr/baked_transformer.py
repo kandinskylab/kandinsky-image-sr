@@ -152,16 +152,16 @@ class KandinskyImageSRBakedTransformer3DModel(ModelMixin, ConfigMixin):
 
     @torch.no_grad()
     def bake_visual_modulation(self) -> None:
-        """Precompute the BF16 block modulation for every supported timestep on CUDA."""
+        """Precompute the block modulation for every supported timestep on CUDA."""
         if self.config.baked_visual_modulation:
             return
         visual_dtype = next(self.visual_embeddings.parameters()).dtype
-        if self.time_embed_table.device.type != "cuda" or visual_dtype != torch.bfloat16:
-            raise ValueError("Load the ImageSR transformer in BF16 on CUDA before baking modulation")
+        if self.time_embed_table.device.type != "cuda" or visual_dtype not in (torch.bfloat16, torch.float16):
+            raise ValueError("Load the ImageSR transformer in BF16 or FP16 on CUDA before baking modulation")
         tables = []
         for block in self.visual_transformer_blocks:
             # Evaluate one timestep at a time to match the normal one-tile path.
-            with torch.autocast("cuda", dtype=torch.bfloat16):
+            with torch.autocast("cuda", dtype=visual_dtype):
                 rows = [block.visual_modulation(embedding) for embedding in self.time_embed_table.split(1)]
             attention, _, feed_forward = torch.cat(rows).chunk(3, dim=-1)
             tables.append(torch.cat((attention, feed_forward), dim=-1))
@@ -203,13 +203,14 @@ class KandinskyImageSRBakedTransformer3DModel(ModelMixin, ConfigMixin):
             )
         if self.config.baked_visual_modulation:
             device_type = hidden_states.device.type
+            fp16 = device_type == "cuda" and hidden_states.dtype == torch.float16
             if (
                 device_type not in ("cpu", "cuda", "mps")
-                or hidden_states.dtype != torch.bfloat16
+                or (hidden_states.dtype != torch.bfloat16 and not fp16)
                 or not torch.is_autocast_enabled(device_type)
-                or torch.get_autocast_dtype(device_type) != torch.bfloat16
+                or torch.get_autocast_dtype(device_type) != hidden_states.dtype
             ):
-                raise ValueError("The baked modulation bundle requires BF16 autocast on CPU, CUDA, or MPS")
+                raise ValueError("The baked modulation bundle requires BF16 autocast or matching FP16 autocast on CUDA")
             if hidden_states.shape[0] != 1:
                 raise ValueError("The baked modulation bundle requires one tile per transformer call")
         # The tiled pipeline resolves its scalar timestep on the host once.

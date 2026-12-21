@@ -11,7 +11,12 @@ For video upscaling, see **Kandinsky 6.0 Video Super-Resolution**.
 
 ## Install
 
-The node requires a CUDA GPU with native bfloat16 support.
+The node requires a CUDA GPU. It uses BF16 when the selected GPU supports it
+natively. On older cards such as the RTX 2060, the node automatically runs the
+same weights in FP16. Use **native** or **auto** attention. Flash uses PyTorch
+neighborhood attention in FP16 and needs no NATTEN installation.
+FP16 can change fine details and uses as much memory per value as BF16.
+If memory is tight, try Flash with GGUF Q8_0 and a small output first.
 
 ### ComfyUI Manager
 
@@ -131,7 +136,7 @@ Safetensors file. Keep `kandinskylab/Kandinsky-ImageSR-2.0` in **model**.
 The checkpoint supports ×1, ×2 and ×4 with Creativity levels 0 through 8.
 
 The transformer uses packed 4-bit weights and INT8 activations in its block
-projections. The VAE runs in BF16. See the model card for memory and timings.
+projections. The VAE uses the selected floating-point precision. See the model card for memory and timings.
 
 ## Troubleshooting
 

@@ -60,3 +60,25 @@ def test_explicit_flash_on_cpu_raises(backend: AttentionBackend) -> None:
     with pytest.raises(ValueError, match="requires a CUDA device"):
         configure_attention(transformer, backend, CPU)
     assert transformer.calls == []
+
+
+@pytest.mark.parametrize("native_bf16", [True, False])
+def test_cuda_fallback_targets_selected_gpu(monkeypatch, native_bf16):
+    from unittest.mock import MagicMock
+
+    from kandinsky_image_sr.attention import inference_options
+
+    selected = torch.device("cuda:1")
+    device = MagicMock()
+    query = MagicMock(return_value=native_bf16)
+    monkeypatch.setattr(torch.cuda, "device", device)
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", query)
+    dtype, backend = inference_options(selected, AttentionBackend.AUTO)
+    device.assert_called_once_with(selected)
+    query.assert_called_once_with(including_emulation=False)
+    assert dtype == (torch.bfloat16 if native_bf16 else torch.float16)
+    assert backend == (AttentionBackend.AUTO if native_bf16 else AttentionBackend.NATIVE)
+    if not native_bf16:
+        with pytest.raises(ValueError, match="native or auto"):
+            inference_options(selected, AttentionBackend.FLASH)
+    assert inference_options(CPU, AttentionBackend.AUTO) == (torch.bfloat16, AttentionBackend.AUTO)

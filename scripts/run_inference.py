@@ -21,7 +21,7 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 from kandinsky_image_sr import KandinskyImageSRPipeline
-from kandinsky_image_sr.attention import AttentionBackend, configure_attention
+from kandinsky_image_sr.attention import AttentionBackend, configure_attention, inference_options
 from kandinsky_image_sr.png import save_png
 from kandinsky_image_sr.quantization import load_quantized_pipeline
 
@@ -59,12 +59,13 @@ def seed_everything(seed: int) -> None:
 
 
 def load_pipeline(config: InferenceConfig) -> KandinskyImageSRPipeline:
-    """Load the pipeline in bfloat16 and switch it to the requested attention backend."""
+    """Select precision and attention for the target device."""
     device = torch.device(config.device)
+    dtype, requested = inference_options(device, config.attention)
     if config.transformer_weights is None:
-        pipe = KandinskyImageSRPipeline.from_pretrained(config.model, dtype=torch.bfloat16).to(device)
+        pipe = KandinskyImageSRPipeline.from_pretrained(config.model, dtype=dtype).to(device)
     else:
-        pipe = load_quantized_pipeline(config.model, config.transformer_weights, device)
+        pipe = load_quantized_pipeline(config.model, config.transformer_weights, device, dtype=dtype)
     if config.taef1:
         pipe.use_taef1()
     flash = getattr(pipe.transformer.config, "flash_layout", None) is not None
@@ -79,7 +80,7 @@ def load_pipeline(config: InferenceConfig) -> KandinskyImageSRPipeline:
     backend = (
         AttentionBackend.NATIVE
         if flash or config.accelerate
-        else configure_attention(pipe.transformer, config.attention, device)
+        else configure_attention(pipe.transformer, requested, device)
     )
     if config.compile_dit:
         pipe.compile_transformer_blocks()
