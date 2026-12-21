@@ -12,8 +12,9 @@ For video upscaling, see **Kandinsky 6.0 Video Super-Resolution**.
 ## Install
 
 The node requires a CUDA GPU. It uses BF16 when the selected GPU supports it
-natively. On older cards such as the RTX 2060, the node automatically runs the
-same weights in FP16. Use **native** or **auto** attention. Flash uses PyTorch
+natively. **Registry 0.2.3 and later** automatically use FP16 on older CUDA
+cards such as the RTX 2060. You can keep your existing weights and workflow.
+Use **native** or **auto** attention. Flash uses PyTorch
 neighborhood attention in FP16 and needs no NATTEN installation.
 FP16 can change fine details and uses as much memory per value as BF16.
 If memory is tight, try Flash with GGUF Q8_0 and a small output first.
